@@ -407,7 +407,7 @@ export function buildAggregatedShoppingList(
     const ratio = recipe.servings > 0 ? plan.servings / recipe.servings : 1;
 
     for (const ing of recipe.ingredients) {
-      if (!ing.name.trim()) continue;
+      if (ing.isHeader || !ing.name.trim()) continue;
       const baseKey = normalizeIngredientKey(ing.name);
       let bucket = buckets.get(baseKey);
 

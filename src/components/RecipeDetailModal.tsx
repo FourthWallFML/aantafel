@@ -289,7 +289,20 @@ export function RecipeDetailModal({
 
                   {/* Borderless Hanging-Indent Ingredients: **<hoeveelheid> <ingrediënt>,** <voorbereiding> — optional in (...) */}
                   <ul className="space-y-2 text-[13.5px] leading-[1.45]">
-                    {recipe.ingredients.map((ing) => {
+                    {recipe.ingredients.map((ing, idx) => {
+                      if (ing.isHeader) {
+                        return (
+                          <li
+                            key={ing.id}
+                            className={`${
+                              idx > 0 ? 'pt-3' : 'pt-0.5'
+                            } pb-0.5 border-b border-zinc-200 text-[11px] font-bold uppercase tracking-[0.1em] text-[#14532D]`}
+                          >
+                            {ing.name}
+                          </li>
+                        );
+                      }
+
                       const scaled = scaleAmountString(ing.amount, ratio);
                       const { boldPart, prepPart, optional } = formatIngredientParts(ing, scaled);
                       const catMeta = STORAGE_CATEGORY_META[ing.storageCategory];

@@ -348,8 +348,9 @@ export function buildAlphabeticalRegister(
     // Index by recipe title itself
     addRef(recipe.title, recipe.title, page);
 
-    // Index by each key ingredient
+    // Index by each key ingredient (skip subheadings)
     for (const ing of recipe.ingredients) {
+      if (ing.isHeader) continue;
       const normalized = normalizeIngredientKey(ing.name);
       if (normalized) {
         addRef(normalized, recipe.title, page);
@@ -599,12 +600,21 @@ export async function generateCookbookPdf(
 
       // Measure LEFT column height
       let leftH = metaLineH + metaLineH * 2 + 5.5 * scale;
-      for (const ing of activeIngredients) {
+      activeIngredients.forEach((ing, idx) => {
+        if (ing.isHeader) {
+          if (idx > 0) leftH += 2.4 * scale;
+          const hdrFontSize = Number((7.2 * scale).toFixed(2));
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(hdrFontSize);
+          const hdrLines = doc.splitTextToSize(ing.name.trim().toUpperCase(), leftW);
+          leftH += hdrLines.length * (ingLineH * 0.94) + 1.6 * scale;
+          return;
+        }
         const { boldPart, prepPart, optional } = formatIngredientParts(ing);
         const tokens = buildIngredientTokens(boldPart, prepPart, optional);
         const lines = layoutStyledTokens(doc, tokens, leftW, ingHangingIndent, ingFontSize);
         leftH += lines.length * ingLineH + ingGap;
-      }
+      });
 
       const introFontSize = Number((8.8 * scale).toFixed(2));
       const introLineH = Number((4.0 * scale).toFixed(2));
@@ -791,7 +801,28 @@ export async function generateCookbookPdf(
     doc.text(`Bereiden: ${formatDurationDutch(recipe.cookMinutes)}`, leftX, leftY);
     leftY += 5.5 * layout.scale;
 
-    for (const ing of activeIngredients) {
+    for (let idx = 0; idx < activeIngredients.length; idx++) {
+      const ing = activeIngredients[idx];
+      if (ing.isHeader) {
+        if (idx > 0) leftY += 2.4 * layout.scale;
+        const hdrFontSize = Number((7.2 * layout.scale).toFixed(2));
+        const hdrLineH = layout.ingLineH * 0.94;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(hdrFontSize);
+        doc.setTextColor(...inkBlack);
+        const hdrLines = doc.splitTextToSize(ing.name.trim().toUpperCase(), layout.leftW);
+        if (leftY + hdrLines.length * hdrLineH > maxContentY + 2) break;
+        for (const hLine of hdrLines) {
+          doc.text(hLine, leftX, leftY, { charSpace: 0.35 });
+          leftY += hdrLineH;
+        }
+        doc.setDrawColor(...ruleGrey);
+        doc.setLineWidth(0.16);
+        doc.line(leftX, leftY - hdrLineH + 1.2 * layout.scale, leftX + layout.leftW, leftY - hdrLineH + 1.2 * layout.scale);
+        leftY += 1.6 * layout.scale;
+        continue;
+      }
+
       const { boldPart, prepPart, optional } = formatIngredientParts(ing);
       const tokens = buildIngredientTokens(boldPart, prepPart, optional);
       const lines = layoutStyledTokens(

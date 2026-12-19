@@ -169,7 +169,19 @@ export const SharedCookbookView: React.FC<SharedCookbookViewProps> = ({
                 </div>
 
                 <ul className="space-y-2 text-[13.5px] leading-[1.45]">
-                  {selectedRecipe.ingredients.map((ing) => {
+                  {selectedRecipe.ingredients.map((ing, idx) => {
+                    if (ing.isHeader) {
+                      return (
+                        <li
+                          key={ing.id}
+                          className={`${
+                            idx > 0 ? 'pt-3' : 'pt-0.5'
+                          } pb-0.5 border-b border-zinc-200 text-[11px] font-bold uppercase tracking-[0.1em] text-[#14532D]`}
+                        >
+                          {ing.name}
+                        </li>
+                      );
+                    }
                     const { boldPart, prepPart, optional } = formatIngredientParts(ing);
                     return (
                       <li key={ing.id} className="pl-3 -indent-3">

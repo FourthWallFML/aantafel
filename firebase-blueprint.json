@@ -330,7 +330,7 @@
         },
         "ingredients": {
           "type": "array",
-          "description": "Gestructureerde ingrediëntenlijst met hoeveelheid, eenheid, optionele voorbereiding (max 160 tekens), optioneel-vinkje (boolean) en opslagcategorie (vers, proviandkast, diepvries, bakkerij)."
+          "description": "Gestructureerde ingrediëntenlijst met hoeveelheid, eenheid, optionele voorbereiding (max 160 tekens), optioneel-vinkje (boolean), tussentitel-vlag isHeader (boolean) en opslagcategorie (vers, proviandkast, diepvries, bakkerij)."
         },
         "steps": {
           "type": "array",

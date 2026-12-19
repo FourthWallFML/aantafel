@@ -246,6 +246,8 @@ export async function downloadStandaloneIndexHtml(
     .ing-list { list-style:none; padding:0; margin:14px 0 0; font-size:13.5px; line-height:1.45; }
     .ing-list li { margin-bottom:7px; padding-left:12px; text-indent:-12px; font-weight:400; color:#3f3f46; }
     .ing-list li strong { font-weight:700; color:#121212; }
+    .ing-list li.ing-header { padding-left:0; text-indent:0; margin:14px 0 6px; padding-bottom:3px; border-bottom:1px solid #e4e4e7; font-size:11px; font-weight:700; letter-spacing:0.1em; text-transform:uppercase; color:var(--accent); }
+    .ing-list li.ing-header:first-child { margin-top:2px; }
     .story { font-style:italic; color:#18181b; margin-top:0; }
     .steps p { margin:0 0 12px; }
     .list-cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
@@ -340,6 +342,9 @@ export async function downloadStandaloneIndexHtml(
                 <div style="font-size:13px;color:#52525b;">Bereiden: \${r.cookMinutes} minuten</div>
                 <ul class="ing-list">
                   \${(r.ingredients||[]).map(i => {
+                    if (i.isHeader) {
+                      return \`<li class="ing-header">\${esc(i.name)}</li>\`;
+                    }
                     const base = [i.amount, i.unit, i.name].filter(Boolean).join(' ');
                     const prep = (i.preparation || '').trim();
                     const openP = i.optional ? '(' : '';
@@ -371,6 +376,7 @@ export async function downloadStandaloneIndexHtml(
         const chosen = RECIPES.filter(r => selectedIds.includes(r.id));
         const buckets = { vers: [], proviandkast: [], diepvries: [], bakkerij: [] };
         chosen.forEach(r => (r.ingredients||[]).forEach(i => {
+          if (i.isHeader) return;
           const cat = buckets[i.storageCategory] ? i.storageCategory : 'proviandkast';
           const key = cat + ':' + (i.name||'').toLowerCase().trim();
           const existing = buckets[cat].find(x => x.key === key);

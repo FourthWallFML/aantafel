@@ -71,6 +71,7 @@ export interface Ingredient {
   unit: string;
   preparation?: string;
   optional?: boolean;
+  isHeader?: boolean;
   storageCategory: StorageCategory;
 }
 

@@ -640,7 +640,19 @@ export function PdfCookbookStudio({
                               : 'space-y-1 text-[8px] leading-[1.32]'
                           }`}
                         >
-                          {activeRecord.recipe.ingredients.map((ing) => {
+                          {activeRecord.recipe.ingredients.map((ing, idx) => {
+                            if (ing.isHeader) {
+                              return (
+                                <li
+                                  key={ing.id}
+                                  className={`${
+                                    idx > 0 ? 'pt-1.5' : 'pt-0.5'
+                                  } pb-0.5 border-b border-zinc-200 font-bold uppercase tracking-[0.08em] text-[#121212] text-[6.8px]`}
+                                >
+                                  {ing.name}
+                                </li>
+                              );
+                            }
                             const { boldPart, prepPart, optional } = formatIngredientParts(ing);
                             return (
                               <li key={ing.id} className="pl-2 -indent-2">

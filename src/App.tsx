@@ -24,6 +24,7 @@ import {
   Check,
   Cloud,
   FileDown,
+  FileText,
   Plus,
   Search,
   ShoppingBasket,
@@ -152,6 +153,7 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState<'Alle' | RecipeCategory>('Alle');
   const [detailRecipeId, setDetailRecipeId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [openEditorWithParser, setOpenEditorWithParser] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
 
   const shoppingSyncTimerRef = useRef<number | null>(null);
@@ -287,6 +289,7 @@ export default function App() {
                     unit: String(ing.unit || '').slice(0, 40),
                     preparation: String(ing.preparation || '').slice(0, 160),
                     optional: Boolean(ing.optional),
+                    isHeader: Boolean(ing.isHeader),
                     storageCategory: (ing.storageCategory as StorageCategory) || 'vers',
                   }))
                 : [],
@@ -870,6 +873,7 @@ export default function App() {
             unit: String(ing.unit || '').slice(0, 40),
             preparation: String(ing.preparation || '').trim().slice(0, 160),
             optional: Boolean(ing.optional),
+            isHeader: Boolean(ing.isHeader),
             storageCategory: ing.storageCategory,
           })),
           steps: r.steps
@@ -1091,6 +1095,7 @@ export default function App() {
               unit: String(ing.unit || '').slice(0, 40),
               preparation: String(ing.preparation || '').trim().slice(0, 160),
               optional: Boolean(ing.optional),
+              isHeader: Boolean(ing.isHeader),
               storageCategory: ing.storageCategory || 'vers',
             }))
           : [],
@@ -1514,13 +1519,27 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: PWA install + primary CTA button */}
+          {/* Zone 3: PWA install + text parser + primary CTA button */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton variant="compact" />
             <button
               type="button"
               onClick={() => {
                 setEditingRecipe(null);
+                setOpenEditorWithParser(true);
+                setEditorOpen(true);
+              }}
+              title="Plak een volledige recepttekst en zet deze automatisch om"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 hover:text-zinc-950 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#14532D]" />
+              <span className="hidden sm:inline">Uit tekst</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingRecipe(null);
+                setOpenEditorWithParser(false);
                 setEditorOpen(true);
               }}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#14532D] hover:bg-[#166534] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -1840,7 +1859,7 @@ export default function App() {
 
                           <div className="pt-4 border-t border-zinc-100 flex items-center justify-between gap-3">
                             <div className="flex items-center gap-2 text-xs text-zinc-500 tabular-nums">
-                              <span>{recipe.ingredients.length} ingr.</span>
+                              <span>{recipe.ingredients.filter((i) => !i.isHeader).length} ingr.</span>
                               {commentCount > 0 && (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -2015,11 +2034,13 @@ export default function App() {
       {editorOpen && (
         <RecipeEditorModal
           initialRecipe={editingRecipe}
+          openTextParserInitially={openEditorWithParser}
           defaultAuthorName={user?.displayName || profile.displayName || 'Familielid'}
           ingredientMemory={profile.ingredientMemory || {}}
           onRememberIngredientCategory={handleRememberIngredientCategory}
           onClose={() => {
             setEditorOpen(false);
+            setOpenEditorWithParser(false);
             setEditingRecipe(null);
           }}
           onSave={handleSaveRecipe}
