@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   Check,
+  ChefHat,
   FileDown,
   MessageSquare,
   Minus,
@@ -22,10 +23,12 @@ import {
   isStepOptional,
   splitFirstSentence,
 } from '../utils/recipeFormatting';
+import { CookModeModal } from './CookModeModal';
 import { RecipeImage } from './RecipeImage';
 
 interface RecipeDetailModalProps {
   recipe: Recipe;
+  allRecipes?: Recipe[];
   comments: RecipeComment[];
   isInShoppingList: boolean;
   defaultAuthorName: string;
@@ -59,6 +62,7 @@ function formatDurationDutch(minutes: number): string {
 
 export function RecipeDetailModal({
   recipe,
+  allRecipes = [],
   comments,
   isInShoppingList,
   defaultAuthorName,
@@ -77,6 +81,7 @@ export function RecipeDetailModal({
   const [submittingComment, setSubmittingComment] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [cookModeOpen, setCookModeOpen] = useState(false);
 
   const photoPlateRef = useRef<HTMLElement>(null);
 
@@ -97,11 +102,11 @@ export function RecipeDetailModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !cookModeOpen) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, cookModeOpen]);
 
   useEffect(() => {
     let revokedUrl: string | null = null;
@@ -189,10 +194,20 @@ export function RecipeDetailModal({
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
+                onClick={() => setCookModeOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#166534] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Open rustig volledig scherm met kookwekkers voor in de keuken"
+              >
+                <ChefHat className="w-3.5 h-3.5" />
+                Kookmodus
+              </button>
+
+              <button
+                type="button"
                 onClick={() => onToggleShopping(recipe, servings)}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isInShoppingList
-                    ? 'bg-[#14532D] text-white hover:bg-[#166534]'
+                    ? 'bg-emerald-50 text-[#14532D] border border-emerald-200 hover:bg-emerald-100'
                     : 'bg-zinc-100 text-zinc-800 hover:bg-zinc-200'
                 }`}
               >
@@ -201,17 +216,20 @@ export function RecipeDetailModal({
                 ) : (
                   <ShoppingBasket className="w-3.5 h-3.5" />
                 )}
-                {isInShoppingList ? 'Op boodschappenlijst' : 'Naar boodschappen'}
+                <span className="hidden sm:inline">
+                  {isInShoppingList ? 'Op boodschappenlijst' : 'Naar boodschappen'}
+                </span>
+                <span className="sm:hidden">{isInShoppingList ? 'Op lijst' : 'Lijst'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleExportSinglePdf}
                 disabled={exportingPdf}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-800 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-800 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
               >
                 <FileDown className="w-3.5 h-3.5" />
-                {exportingPdf ? 'PDF maken...' : 'PDF'}
+                {exportingPdf ? 'PDF...' : 'PDF'}
               </button>
 
               <button
@@ -662,6 +680,15 @@ export function RecipeDetailModal({
           </div>
         </article>
       </div>
+
+      {cookModeOpen && (
+        <CookModeModal
+          recipes={[recipe]}
+          initialServingsById={{ [recipe.id]: servings }}
+          availableRecipes={allRecipes}
+          onClose={() => setCookModeOpen(false)}
+        />
+      )}
     </div>
   );
 }

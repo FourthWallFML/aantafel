@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   CalendarPlus,
   Check,
+  ChefHat,
   Copy,
   FileDown,
   History,
@@ -18,6 +19,7 @@ import {
   Recipe,
   RecurringItem,
   STORAGE_CATEGORY_META,
+  SelectedRecipePlan,
   ShoppingListState,
   StorageCategory,
 } from '../types';
@@ -40,6 +42,7 @@ interface ShoppingListViewProps {
   onLogRecurringPurchase: (item: RecurringItem, purchaseDateMs: number) => Promise<void>;
   onDeleteRecurringItem: (itemId: string) => Promise<void>;
   onOpenRecipe: (recipe: Recipe) => void;
+  onCookSelectedRecipes?: (plans: SelectedRecipePlan[]) => void;
 }
 
 type ListFilter = 'all' | 'todo' | 'done';
@@ -75,6 +78,7 @@ export function ShoppingListView({
   onLogRecurringPurchase,
   onDeleteRecurringItem,
   onOpenRecipe,
+  onCookSelectedRecipes,
 }: ShoppingListViewProps) {
   const [subTab, setSubTab] = useState<ShoppingSubTab>('lijst');
   const [recipeSearch, setRecipeSearch] = useState('');
@@ -529,6 +533,18 @@ export function ShoppingListView({
               Vaste boodschappen ({recurringItems.length})
             </button>
           </div>
+
+          {onCookSelectedRecipes && shoppingState.selectedRecipes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onCookSelectedRecipes(shoppingState.selectedRecipes)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#14532D] bg-emerald-50 border border-emerald-200 hover:bg-[#14532D] hover:text-white rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              title="Open alle geselecteerde recepten samen in de kookmodus om tussen te swipen"
+            >
+              <ChefHat className="w-3.5 h-3.5" />
+              Samen koken ({shoppingState.selectedRecipes.length})
+            </button>
+          )}
 
           <button
             type="button"

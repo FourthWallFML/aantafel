@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, BookOpen, Check, Copy, FileDown, Search } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, ChefHat, Copy, FileDown, Search } from 'lucide-react';
 import { Recipe, SharedCookbook, SharedRecipeSnapshot } from '../types';
 import { generateCookbookPdf } from '../utils/pdfCookbook';
 import {
@@ -7,6 +7,7 @@ import {
   isStepOptional,
   splitFirstSentence,
 } from '../utils/recipeFormatting';
+import { CookModeModal } from './CookModeModal';
 import { RecipeImage } from './RecipeImage';
 
 interface SharedCookbookViewProps {
@@ -24,6 +25,7 @@ export const SharedCookbookView: React.FC<SharedCookbookViewProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [selectedRecipe, setSelectedRecipe] = useState<SharedRecipeSnapshot | null>(null);
+  const [cookModeOpen, setCookModeOpen] = useState(false);
   const [copiedIds, setCopiedIds] = useState<Record<string, boolean>>({});
   const [exportingPdf, setExportingPdf] = useState(false);
 
@@ -125,26 +127,37 @@ export const SharedCookbookView: React.FC<SharedCookbookViewProps> = ({
                 Alle gedeelde recepten
               </button>
 
-              {sharedCookbook.allowCopy && canImportToOwnBook && onCopyRecipeToOwnBook && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleCopyRecipe(selectedRecipe)}
-                  disabled={copiedIds[selectedRecipe.id]}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#14532D] hover:bg-[#166534] rounded-lg disabled:opacity-70 cursor-pointer"
+                  onClick={() => setCookModeOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#166534] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                 >
-                  {copiedIds[selectedRecipe.id] ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      Gekopieerd naar jouw kookboek
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      Kopieer naar mijn kookboek
-                    </>
-                  )}
+                  <ChefHat className="w-3.5 h-3.5" />
+                  Kookmodus
                 </button>
-              )}
+
+                {sharedCookbook.allowCopy && canImportToOwnBook && onCopyRecipeToOwnBook && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyRecipe(selectedRecipe)}
+                    disabled={copiedIds[selectedRecipe.id]}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-zinc-800 bg-zinc-100 hover:bg-zinc-200 rounded-lg disabled:opacity-70 cursor-pointer"
+                  >
+                    {copiedIds[selectedRecipe.id] ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[#14532D]" />
+                        Gekopieerd naar jouw kookboek
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        Kopieer naar mijn kookboek
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="space-y-3">
@@ -372,6 +385,15 @@ export const SharedCookbookView: React.FC<SharedCookbookViewProps> = ({
           </>
         )}
       </main>
+
+      {cookModeOpen && selectedRecipe && (
+        <CookModeModal
+          recipes={[selectedRecipe]}
+          initialServingsById={{ [selectedRecipe.id]: selectedRecipe.servings }}
+          availableRecipes={sharedCookbook.recipesSnapshot}
+          onClose={() => setCookModeOpen(false)}
+        />
+      )}
     </div>
   );
 };

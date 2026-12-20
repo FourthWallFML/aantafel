@@ -28,6 +28,114 @@ export const DUTCH_MONTHS = [
   { num: 12, short: 'Dec', full: 'December', season: 'Winter' },
 ] as const;
 
+export type SeasonId = 'lente' | 'zomer' | 'herfst' | 'winter';
+
+export interface SeasonPeriod {
+  id: SeasonId;
+  label: string;
+  inPhrase: string;
+  months: [number, number, number];
+  shortRange: string;
+  monthsLabel: string;
+}
+
+export const SEASON_PERIODS: SeasonPeriod[] = [
+  {
+    id: 'lente',
+    label: 'Lente',
+    inPhrase: 'de lente',
+    months: [3, 4, 5],
+    shortRange: 'Mrt – Mei',
+    monthsLabel: 'Maart · April · Mei',
+  },
+  {
+    id: 'zomer',
+    label: 'Zomer',
+    inPhrase: 'de zomer',
+    months: [6, 7, 8],
+    shortRange: 'Jun – Aug',
+    monthsLabel: 'Juni · Juli · Augustus',
+  },
+  {
+    id: 'herfst',
+    label: 'Herfst',
+    inPhrase: 'de herfst',
+    months: [9, 10, 11],
+    shortRange: 'Sep – Nov',
+    monthsLabel: 'September · Oktober · November',
+  },
+  {
+    id: 'winter',
+    label: 'Winter',
+    inPhrase: 'de winter',
+    months: [12, 1, 2],
+    shortRange: 'Dec – Feb',
+    monthsLabel: 'December · Januari · Februari',
+  },
+];
+
+export function getSeasonForMonth(monthNum: number): SeasonId {
+  const found = SEASON_PERIODS.find((s) => s.months.includes(monthNum));
+  return found ? found.id : 'winter';
+}
+
+export type SeasonStrengthLevel = 0 | 1 | 2 | 3;
+
+export interface MonthSeasonStrength {
+  level: SeasonStrengthLevel;
+  label: string;
+  shortLabel: string;
+}
+
+/**
+ * Bepaalt hoe sterk een groente of fruit in seizoen is voor een specifieke maand (1–12).
+ * 3 = Hoogseizoen (midden in piekperiode of kort intensief piekseizoen)
+ * 2 = Goed in seizoen (begin of einde van piekperiode)
+ * 1 = Beperkt / bewaring (overgangs- of koelbewaarperiode)
+ * 0 = Niet in seizoen in deze maand
+ */
+export function getMonthSeasonStrength(
+  item: SeasonalProduce,
+  monthNum: number
+): MonthSeasonStrength {
+  const prevMonth = monthNum === 1 ? 12 : monthNum - 1;
+  const nextMonth = monthNum === 12 ? 1 : monthNum + 1;
+
+  if (item.peakMonths.includes(monthNum)) {
+    const isShortPeak = item.peakMonths.length <= 2;
+    const isCorePeak =
+      item.peakMonths.includes(prevMonth) && item.peakMonths.includes(nextMonth);
+
+    if (isShortPeak || isCorePeak) {
+      return {
+        level: 3,
+        label: 'Hoogseizoen',
+        shortLabel: 'Hoogseizoen',
+      };
+    }
+
+    return {
+      level: 2,
+      label: 'Goed in seizoen',
+      shortLabel: 'Goed',
+    };
+  }
+
+  if (item.limitedMonths.includes(monthNum)) {
+    return {
+      level: 1,
+      label: 'Beperkt / bewaring',
+      shortLabel: 'Beperkt',
+    };
+  }
+
+  return {
+    level: 0,
+    label: 'Niet in seizoen',
+    shortLabel: 'Niet nu',
+  };
+}
+
 /**
  * Groenten- en fruitkalender voor België & West-Europa (gebaseerd op vollegrond & lokale bewaarteelt).
  */

@@ -22,15 +22,20 @@ import {
 import {
   BookOpen,
   Check,
+  ChefHat,
   Cloud,
   FileDown,
   FileText,
   Plus,
+  Refrigerator,
   Search,
   ShoppingBasket,
   Video,
+  X,
 } from 'lucide-react';
 import { AdminShareView } from './components/AdminShareView';
+import { CookModeModal } from './components/CookModeModal';
+import { FridgeMatcherView } from './components/FridgeMatcherView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PdfCookbookStudio } from './components/PdfCookbookStudio';
 import { RecipeDetailModal } from './components/RecipeDetailModal';
@@ -52,11 +57,13 @@ import {
   FamilyMember,
   FamilyMemberStatus,
   FamilyRole,
+  Ingredient,
   RECIPE_CATEGORIES,
   Recipe,
   RecipeCategory,
   RecipeComment,
   RecurringItem,
+  SelectedRecipePlan,
   SharedCookbook,
   SharedRecipeSnapshot,
   ShoppingListState,
@@ -149,9 +156,16 @@ export default function App() {
   const [sharedLookupError, setSharedLookupError] = useState('');
 
   // UI Filters & Modals
+  const [cookbookSubView, setCookbookSubView] = useState<'alle' | 'koelkast'>('alle');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'Alle' | RecipeCategory>('Alle');
   const [detailRecipeId, setDetailRecipeId] = useState<string | null>(null);
+  const [cookModeSession, setCookModeSession] = useState<{
+    recipes: Recipe[];
+    initialServingsById?: Record<string, number>;
+  } | null>(null);
+  const [cookSelectMode, setCookSelectMode] = useState(false);
+  const [selectedCookRecipeIds, setSelectedCookRecipeIds] = useState<string[]>([]);
   const [editorOpen, setEditorOpen] = useState(false);
   const [openEditorWithParser, setOpenEditorWithParser] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<Recipe | null>(null);
@@ -1411,6 +1425,57 @@ export default function App() {
     });
   };
 
+  const handleAddMissingIngredientsToShopping = (ingredients: Ingredient[]) => {
+    handleUpdateShoppingState((prev) => {
+      const existingLower = new Set(prev.manualItems.map((m) => m.name.toLowerCase()));
+      const additions = ingredients
+        .filter((ing) => !ing.isHeader && ing.name.trim() && !existingLower.has(ing.name.trim().toLowerCase()))
+        .map((ing, idx) => ({
+          id: `frg_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+          name: ing.name.trim().slice(0, 150),
+          amount: String(ing.amount || '1').slice(0, 40),
+          unit: String(ing.unit || '').slice(0, 40),
+          storageCategory: ing.storageCategory || ('vers' as const),
+          checked: false,
+        }));
+      if (additions.length === 0) return prev;
+      return {
+        ...prev,
+        manualItems: [...prev.manualItems, ...additions].slice(0, 60),
+      };
+    });
+  };
+
+  const toggleCookRecipeSelection = (recipeId: string) => {
+    setSelectedCookRecipeIds((prev) =>
+      prev.includes(recipeId) ? prev.filter((id) => id !== recipeId) : [...prev, recipeId]
+    );
+  };
+
+  const handleStartSelectedCookSession = () => {
+    const selected = selectedCookRecipeIds
+      .map((id) => recipes.find((r) => r.id === id))
+      .filter((r): r is Recipe => Boolean(r));
+    if (selected.length === 0) return;
+    setCookModeSession({ recipes: selected });
+    setCookSelectMode(false);
+    setSelectedCookRecipeIds([]);
+  };
+
+  const handleCookShoppingPlans = (plans: SelectedRecipePlan[]) => {
+    const servingsMap: Record<string, number> = {};
+    const ordered: Recipe[] = [];
+    for (const plan of plans) {
+      const found = recipes.find((r) => r.id === plan.recipeId);
+      if (found) {
+        ordered.push(found);
+        servingsMap[found.id] = plan.servings;
+      }
+    }
+    if (ordered.length === 0) return;
+    setCookModeSession({ recipes: ordered, initialServingsById: servingsMap });
+  };
+
   // If visiting a shared cookbook link (?share=...) or previewing one
   if (sharedLookupLoading) {
     return (
@@ -1444,7 +1509,10 @@ export default function App() {
           {/* Zone 1: Brand mark + Aan Tafel! wordmark */}
           <button
             type="button"
-            onClick={() => setActiveTab('kookboek')}
+            onClick={() => {
+              setActiveTab('kookboek');
+              setCookbookSubView('alle');
+            }}
             className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer group"
           >
             <img
@@ -1464,7 +1532,10 @@ export default function App() {
           >
             <button
               type="button"
-              onClick={() => setActiveTab('kookboek')}
+              onClick={() => {
+                setActiveTab('kookboek');
+                setCookbookSubView('alle');
+              }}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
                 activeTab === 'kookboek'
                   ? 'text-zinc-950 border-[#14532D]'
@@ -1529,11 +1600,11 @@ export default function App() {
                 setOpenEditorWithParser(true);
                 setEditorOpen(true);
               }}
-              title="Plak een volledige recepttekst en zet deze automatisch om"
+              title="Importeer een recept uit vrije tekst of een JSON-structuur"
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 hover:text-zinc-950 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FileText className="w-3.5 h-3.5 text-[#14532D]" />
-              <span className="hidden sm:inline">Uit tekst</span>
+              <span className="hidden sm:inline">Tekst / JSON</span>
             </button>
             <button
               type="button"
@@ -1554,7 +1625,10 @@ export default function App() {
         <div className="md:hidden border-t border-zinc-200 px-3 py-2 flex items-center justify-between gap-1 text-xs font-medium bg-[#FAFAFA] overflow-x-auto">
           <button
             type="button"
-            onClick={() => setActiveTab('kookboek')}
+            onClick={() => {
+              setActiveTab('kookboek');
+              setCookbookSubView('alle');
+            }}
             className={`px-2.5 py-1.5 rounded-md whitespace-nowrap ${
               activeTab === 'kookboek' ? 'bg-zinc-900 text-white' : 'text-zinc-600'
             }`}
@@ -1642,7 +1716,19 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'kookboek' && (
+        {activeTab === 'kookboek' && cookbookSubView === 'koelkast' && (
+          <FridgeMatcherView
+            recipes={recipes}
+            selectedRecipeIds={selectedShoppingRecipeIds}
+            onOpenRecipe={(recipe) => setDetailRecipeId(recipe.id)}
+            onStartCookMode={(recipe) => setCookModeSession({ recipes: [recipe] })}
+            onToggleRecipeOnShopping={(recipe) => handleToggleRecipeOnShoppingList(recipe)}
+            onAddMissingIngredientsToShopping={handleAddMissingIngredientsToShopping}
+            onBackToCookbook={() => setCookbookSubView('alle')}
+          />
+        )}
+
+        {activeTab === 'kookboek' && cookbookSubView === 'alle' && (
           <div className="space-y-12">
             {/* Editorial Split Hero */}
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
@@ -1675,11 +1761,19 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('boodschappen')}
+                    onClick={() => setCookbookSubView('koelkast')}
                     className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-zinc-800 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
+                    <Refrigerator className="w-4 h-4 text-[#14532D]" />
+                    Wat heb ik in huis?
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('boodschappen')}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-600 hover:text-zinc-950 transition-colors whitespace-nowrap cursor-pointer"
+                  >
                     <ShoppingBasket className="w-4 h-4" />
-                    Boodschappenlijst
+                    Boodschappen
                   </button>
                   <button
                     type="button"
@@ -1734,6 +1828,38 @@ export default function App() {
             <section className="space-y-6">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-zinc-200">
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCookSelectMode((prev) => {
+                        if (prev) setSelectedCookRecipeIds([]);
+                        return !prev;
+                      });
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      cookSelectMode
+                        ? 'bg-[#14532D] border-[#14532D] text-white'
+                        : 'border-[#14532D]/30 bg-emerald-50/70 text-[#14532D] hover:bg-[#14532D] hover:text-white'
+                    }`}
+                  >
+                    <ChefHat className="w-3.5 h-3.5" />
+                    {cookSelectMode ? 'Samen koken actief' : 'Samen koken'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCookSelectMode(false);
+                      setSelectedCookRecipeIds([]);
+                      setCookbookSubView('koelkast');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-lg border border-zinc-200 bg-white text-zinc-800 hover:border-[#14532D]/40 hover:text-[#14532D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Refrigerator className="w-3.5 h-3.5 text-[#14532D]" />
+                    Koelkastfilter
+                  </button>
+                  <span aria-hidden="true" className="text-zinc-200">
+                    |
+                  </span>
                   {(['Alle', ...RECIPE_CATEGORIES] as const).map((cat) => (
                     <button
                       key={cat}
@@ -1761,6 +1887,39 @@ export default function App() {
                   />
                 </div>
               </div>
+
+              {cookSelectMode && (
+                <div className="px-4 py-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-sm text-[#14532D]">
+                    <ChefHat className="w-4 h-4 shrink-0" />
+                    <span>
+                      <strong>Samen koken:</strong> klik op 2 of meer recepten om ze samen te openen en in de kookmodus tussen te swipen.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {selectedCookRecipeIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleStartSelectedCookSession}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#166534] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <ChefHat className="w-3.5 h-3.5" />
+                        Start kookmodus ({selectedCookRecipeIds.length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCookSelectMode(false);
+                        setSelectedCookRecipeIds([]);
+                      }}
+                      className="text-xs font-medium text-zinc-600 hover:text-zinc-950 px-2 py-1.5 cursor-pointer"
+                    >
+                      Annuleren
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {user && cloudLoaded && recipes.length === 0 ? (
                 <div className="bg-white border border-zinc-200 rounded-2xl p-12 text-center space-y-4">
@@ -1805,19 +1964,33 @@ export default function App() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
                   {filteredRecipes.map((recipe) => {
                     const isOnList = selectedShoppingRecipeIds.has(recipe.id);
+                    const cookSelectionIndex = selectedCookRecipeIds.indexOf(recipe.id);
+                    const isSelectedForCook = cookSelectionIndex !== -1;
                     const commentCount = (commentsByRecipe[recipe.id] || []).length;
                     const hasVideo = Boolean(recipe.videoUrl || recipe.videoLocalId);
                     const totalMinutes = recipe.prepMinutes + recipe.cookMinutes;
 
+                    const handleCardPrimaryClick = () => {
+                      if (cookSelectMode) {
+                        toggleCookRecipeSelection(recipe.id);
+                      } else {
+                        setDetailRecipeId(recipe.id);
+                      }
+                    };
+
                     return (
                       <article
                         key={recipe.id}
-                        className="group bg-white border border-zinc-200 rounded-2xl overflow-hidden flex flex-col transition-colors hover:border-zinc-300"
+                        className={`group bg-white rounded-2xl overflow-hidden flex flex-col transition-all ${
+                          cookSelectMode && isSelectedForCook
+                            ? 'border-2 border-[#14532D] ring-2 ring-[#14532D]/15'
+                            : 'border border-zinc-200 hover:border-zinc-300'
+                        }`}
                       >
                         <button
                           type="button"
-                          onClick={() => setDetailRecipeId(recipe.id)}
-                          className="aspect-[4/3] w-full overflow-hidden bg-zinc-100 text-left cursor-pointer"
+                          onClick={handleCardPrimaryClick}
+                          className="relative aspect-[4/3] w-full overflow-hidden bg-zinc-100 text-left cursor-pointer"
                         >
                           <RecipeImage
                             src={recipe.coverImage}
@@ -1825,6 +1998,19 @@ export default function App() {
                             fallbackTitle={recipe.title}
                             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                           />
+                          {cookSelectMode && (
+                            <span
+                              className={`absolute top-3 right-3 px-2.5 py-1 rounded-lg text-xs font-semibold shadow-sm transition-colors ${
+                                isSelectedForCook
+                                  ? 'bg-[#14532D] text-white'
+                                  : 'bg-white/95 text-zinc-800 border border-zinc-200'
+                              }`}
+                            >
+                              {isSelectedForCook
+                                ? `Gerecht ${cookSelectionIndex + 1}`
+                                : '+ Kies'}
+                            </span>
+                          )}
                         </button>
 
                         <div className="p-6 flex-1 flex flex-col justify-between gap-5">
@@ -1836,7 +2022,7 @@ export default function App() {
 
                             <button
                               type="button"
-                              onClick={() => setDetailRecipeId(recipe.id)}
+                              onClick={handleCardPrimaryClick}
                               className="text-left block w-full cursor-pointer pt-0.5"
                             >
                               <h2 className="text-[19px] font-bold tracking-tight text-[#121212] group-hover:text-[#14532D] transition-colors leading-snug">
@@ -1877,27 +2063,51 @@ export default function App() {
                               )}
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => handleToggleRecipeOnShoppingList(recipe)}
-                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                                isOnList
-                                  ? 'bg-[#14532D] text-white hover:bg-[#166534]'
-                                  : 'bg-zinc-100 text-zinc-800 hover:bg-zinc-200'
-                              }`}
-                            >
-                              {isOnList ? (
-                                <>
-                                  <Check className="w-3.5 h-3.5" />
-                                  Op lijst
-                                </>
-                              ) : (
-                                <>
-                                  <Plus className="w-3.5 h-3.5" />
-                                  Boodschappen
-                                </>
-                              )}
-                            </button>
+                            {cookSelectMode ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleCookRecipeSelection(recipe.id)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                  isSelectedForCook
+                                    ? 'bg-[#14532D] text-white hover:bg-[#166534]'
+                                    : 'bg-zinc-100 text-zinc-800 hover:bg-zinc-200'
+                                }`}
+                              >
+                                {isSelectedForCook ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    Gekozen ({cookSelectionIndex + 1})
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus className="w-3.5 h-3.5" />
+                                    Kies gerecht
+                                  </>
+                                )}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleRecipeOnShoppingList(recipe)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                  isOnList
+                                    ? 'bg-[#14532D] text-white hover:bg-[#166534]'
+                                    : 'bg-zinc-100 text-zinc-800 hover:bg-zinc-200'
+                                }`}
+                              >
+                                {isOnList ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5" />
+                                    Op lijst
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus className="w-3.5 h-3.5" />
+                                    Boodschappen
+                                  </>
+                                )}
+                              </button>
+                            )}
                           </div>
                         </div>
                       </article>
@@ -1921,6 +2131,7 @@ export default function App() {
             onLogRecurringPurchase={handleLogRecurringPurchase}
             onDeleteRecurringItem={handleDeleteRecurringItem}
             onOpenRecipe={(recipe) => setDetailRecipeId(recipe.id)}
+            onCookSelectedRecipes={handleCookShoppingPlans}
           />
         )}
 
@@ -2010,10 +2221,48 @@ export default function App() {
         </div>
       </footer>
 
+      {/* Floating Multi-Recipe Cook Selection Bar */}
+      {cookSelectMode && selectedCookRecipeIds.length > 0 && activeTab === 'kookboek' && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-2xl bg-zinc-950 text-white rounded-2xl shadow-xl border border-zinc-800 px-4 py-3 flex items-center justify-between gap-3 no-print">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-emerald-400">
+              {selectedCookRecipeIds.length}{' '}
+              {selectedCookRecipeIds.length === 1 ? 'gerecht gekozen' : 'gerechten gekozen'}
+            </p>
+            <p className="text-xs text-zinc-300 truncate">
+              {selectedCookRecipeIds
+                .map((id) => recipes.find((r) => r.id === id)?.title)
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSelectedCookRecipeIds([])}
+              className="p-2 text-zinc-400 hover:text-white rounded-lg cursor-pointer"
+              title="Selectie wissen"
+              aria-label="Selectie wissen"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleStartSelectedCookSession}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#14532D] hover:bg-[#166534] rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <ChefHat className="w-4 h-4" />
+              Start kookmodus
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Recipe Detail Modal */}
       {activeDetailRecipe && (
         <RecipeDetailModal
           recipe={activeDetailRecipe}
+          allRecipes={recipes}
           comments={commentsByRecipe[activeDetailRecipe.id] || []}
           isInShoppingList={selectedShoppingRecipeIds.has(activeDetailRecipe.id)}
           defaultAuthorName={user?.displayName || profile.displayName || 'Familielid'}
@@ -2027,6 +2276,16 @@ export default function App() {
           onToggleShopping={(rec, serv) => handleToggleRecipeOnShoppingList(rec, serv)}
           onAddComment={handleAddComment}
           onDeleteComment={handleDeleteComment}
+        />
+      )}
+
+      {/* Multi-Dish / Direct Cook Mode Modal */}
+      {cookModeSession && (
+        <CookModeModal
+          recipes={cookModeSession.recipes}
+          initialServingsById={cookModeSession.initialServingsById}
+          availableRecipes={recipes}
+          onClose={() => setCookModeSession(null)}
         />
       )}
 

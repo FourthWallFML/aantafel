@@ -2,9 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Braces,
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   FileText,
   Heading2,
   ImagePlus,
@@ -25,6 +27,12 @@ import {
 } from '../types';
 import { guessStorageCategory } from '../utils/ingredientCategorizer';
 import { compressImageFile, saveLocalVideo } from '../utils/mediaStorage';
+import {
+  EMPTY_RECIPE_JSON_TEMPLATE,
+  ParsedRecipeJsonResult,
+  looksLikeJsonInput,
+  parseRecipeJson,
+} from '../utils/recipeJsonParser';
 import { parseRecipeText, SAMPLE_RECIPE_TEXT } from '../utils/recipeTextParser';
 import { RecipeImage } from './RecipeImage';
 
@@ -33,6 +41,7 @@ export type RecipeFormData = Omit<Recipe, 'id' | 'ownerId' | 'createdAtMs' | 'up
 interface RecipeEditorModalProps {
   initialRecipe?: Recipe | null;
   openTextParserInitially?: boolean;
+  initialImportMode?: 'text' | 'json';
   defaultAuthorName: string;
   ingredientMemory: Record<string, StorageCategory>;
   onRememberIngredientCategory: (ingredientName: string, category: StorageCategory) => Promise<void>;
@@ -84,6 +93,7 @@ function makeIngredientHeader(name = ''): Ingredient {
 export function RecipeEditorModal({
   initialRecipe,
   openTextParserInitially = false,
+  initialImportMode = 'text',
   defaultAuthorName,
   ingredientMemory,
   onRememberIngredientCategory,
@@ -122,9 +132,12 @@ export function RecipeEditorModal({
   });
   const [notes, setNotes] = useState(initialRecipe?.notes || '');
 
-  // Full-text recipe parser state
+  // Full-text & JSON recipe import state
   const [parserOpen, setParserOpen] = useState(Boolean(openTextParserInitially));
+  const [importMode, setImportMode] = useState<'text' | 'json'>(initialImportMode);
   const [rawRecipeText, setRawRecipeText] = useState('');
+  const [rawRecipeJson, setRawRecipeJson] = useState('');
+  const [copiedJsonTemplate, setCopiedJsonTemplate] = useState(false);
   const [parserFeedback, setParserFeedback] = useState<{
     summary: string;
     warnings: string[];
@@ -138,12 +151,22 @@ export function RecipeEditorModal({
   const coverInputRef = useRef<HTMLInputElement>(null);
   const extraInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const jsonFileInputRef = useRef<HTMLInputElement>(null);
   const parserTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const liveParsedPreview = useMemo(() => {
-    if (!rawRecipeText.trim()) return null;
+    if (importMode !== 'text' || !rawRecipeText.trim()) return null;
     return parseRecipeText(rawRecipeText, ingredientMemory);
-  }, [rawRecipeText, ingredientMemory]);
+  }, [importMode, rawRecipeText, ingredientMemory]);
+
+  const liveJsonOutcome = useMemo(() => {
+    if (importMode !== 'json' || !rawRecipeJson.trim()) return null;
+    return parseRecipeJson(rawRecipeJson, ingredientMemory);
+  }, [importMode, rawRecipeJson, ingredientMemory]);
+
+  const textLooksLikeJson = useMemo(() => {
+    return importMode === 'text' && looksLikeJsonInput(rawRecipeText);
+  }, [importMode, rawRecipeText]);
 
   useEffect(() => {
     if (parserOpen && openTextParserInitially) {
@@ -151,10 +174,7 @@ export function RecipeEditorModal({
     }
   }, [parserOpen, openTextParserInitially]);
 
-  const handleApplyParsedText = () => {
-    if (!rawRecipeText.trim()) return;
-    const parsed = parseRecipeText(rawRecipeText, ingredientMemory);
-
+  const applyParsedDataToForm = (parsed: ParsedRecipeJsonResult, sourceLabel: string) => {
     if (parsed.title) setTitle(parsed.title);
     if (parsed.subtitle) setSubtitle(parsed.subtitle);
     if (parsed.story) setStory(parsed.story);
@@ -163,6 +183,9 @@ export function RecipeEditorModal({
     if (parsed.cookMinutes !== null) setCookMinutes(parsed.cookMinutes);
     if (parsed.servings !== null) setServings(parsed.servings);
     if (parsed.authorName) setAuthorName(parsed.authorName);
+    if (parsed.coverImage) setCoverImage(parsed.coverImage);
+    if (parsed.videoUrl) setVideoUrl(parsed.videoUrl);
+    if (parsed.videoTitle) setVideoTitle(parsed.videoTitle);
     if (parsed.ingredients.length > 0) {
       setIngredients(parsed.ingredients);
       setManualCategoryTouched({});
@@ -186,11 +209,59 @@ export function RecipeEditorModal({
     }
 
     setParserFeedback({
-      summary: `Omgezet: ${parts.join(' · ')}. Controleer de velden hieronder en sla het recept op.`,
+      summary: `${sourceLabel}: ${parts.join(' · ')}. Controleer de velden hieronder en sla het recept op.`,
       warnings: parsed.warnings,
     });
     setParserOpen(false);
     setErrorMessage('');
+  };
+
+  const handleApplyParsedText = () => {
+    if (!rawRecipeText.trim()) return;
+    if (looksLikeJsonInput(rawRecipeText)) {
+      const outcome = parseRecipeJson(rawRecipeText, ingredientMemory);
+      if (outcome.ok) {
+        applyParsedDataToForm(outcome.data, 'JSON ingeladen');
+        return;
+      }
+    }
+    const parsed = parseRecipeText(rawRecipeText, ingredientMemory);
+    applyParsedDataToForm(parsed, 'Omgezet');
+  };
+
+  const handleApplyParsedJson = () => {
+    if (!rawRecipeJson.trim()) return;
+    const outcome = parseRecipeJson(rawRecipeJson, ingredientMemory);
+    if (!outcome.ok) {
+      setErrorMessage(outcome.error);
+      return;
+    }
+    applyParsedDataToForm(outcome.data, 'JSON ingeladen');
+  };
+
+  const handleJsonFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = await file.text();
+      setRawRecipeJson(content);
+      setImportMode('json');
+      setErrorMessage('');
+    } catch {
+      setErrorMessage('Kon het JSON-bestand niet lezen.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleCopyJsonTemplate = async () => {
+    try {
+      await navigator.clipboard.writeText(EMPTY_RECIPE_JSON_TEMPLATE);
+      setCopiedJsonTemplate(true);
+      window.setTimeout(() => setCopiedJsonTemplate(false), 2000);
+    } catch {
+      setRawRecipeJson(EMPTY_RECIPE_JSON_TEMPLATE);
+    }
   };
 
   useEffect(() => {
@@ -417,8 +488,12 @@ export function RecipeEditorModal({
                     : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
                 }`}
               >
-                <FileText className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Tekst omzetten</span>
+                {importMode === 'json' ? (
+                  <Braces className="w-3.5 h-3.5" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">Tekst / JSON</span>
                 {parserOpen ? (
                   <ChevronUp className="w-3.5 h-3.5" />
                 ) : (
@@ -443,140 +518,353 @@ export function RecipeEditorModal({
           </div>
 
           <div className="p-6 sm:p-8 space-y-10">
-            {/* Full-Text Recipe Parser Panel */}
+            {/* Full-Text & JSON Recipe Import Panel */}
             {parserOpen && (
               <section className="p-5 sm:p-6 bg-[#FAF8F5] border border-zinc-200 rounded-2xl space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-[#14532D]" />
+                {/* Mode switcher + actions */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex p-1 bg-zinc-200/75 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('text')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                        importMode === 'text'
+                          ? 'bg-white text-zinc-950 shadow-xs'
+                          : 'text-zinc-600 hover:text-zinc-900'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Vrije tekst
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('json')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                        importMode === 'json'
+                          ? 'bg-white text-zinc-950 shadow-xs'
+                          : 'text-zinc-600 hover:text-zinc-900'
+                      }`}
+                    >
+                      <Braces className="w-3.5 h-3.5" />
+                      JSON inladen
+                    </button>
+                  </div>
+
+                  {importMode === 'text' ? (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setRawRecipeText(SAMPLE_RECIPE_TEXT)}
+                        className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Voorbeeldtekst laden
+                      </button>
+                      {rawRecipeText && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRawRecipeText('');
+                            setParserFeedback(null);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 rounded-lg transition-colors cursor-pointer"
+                          title="Tekst wissen"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Wissen
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <input
+                        ref={jsonFileInputRef}
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={handleJsonFileUpload}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => jsonFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        .json bestand
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRawRecipeJson(EMPTY_RECIPE_JSON_TEMPLATE)}
+                        className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Leeg sjabloon
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCopyJsonTemplate}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        {copiedJsonTemplate ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#14532D]" />
+                            Gekopieerd
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            Kopieer sjabloon
+                          </>
+                        )}
+                      </button>
+                      {rawRecipeJson && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRawRecipeJson('');
+                            setParserFeedback(null);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 rounded-lg transition-colors cursor-pointer"
+                          title="JSON wissen"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Wissen
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {importMode === 'text' ? (
+                  <>
+                    <div className="space-y-1">
                       <h3 className="font-editorial text-lg font-semibold text-zinc-950">
                         Volledige tekst omzetten naar receptformaat
                       </h3>
+                      <p className="text-xs text-zinc-600 leading-relaxed max-w-2xl">
+                        Plak een recept uit WhatsApp, een e-mail, een kookwebsite of je notities. De parser herkent automatisch titel, personen, tijden, verhaal, tussentitels, ingrediënten (hoeveelheid, eenheid, voorbereiding en optionele onderdelen), stappen en tips.
+                      </p>
                     </div>
-                    <p className="text-xs text-zinc-600 leading-relaxed max-w-2xl">
-                      Plak een recept uit WhatsApp, een e-mail, een kookwebsite of je notities. De parser herkent automatisch titel, personen, tijden, verhaal, ingrediënten (inclusief hoeveelheid, eenheid, voorbereiding en optionele onderdelen tussen haakjes), stappen en tips.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setRawRecipeText(SAMPLE_RECIPE_TEXT)}
-                      className="px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      Voorbeeldtekst laden
-                    </button>
-                    {rawRecipeText && (
+
+                    <textarea
+                      ref={parserTextareaRef}
+                      rows={9}
+                      value={rawRecipeText}
+                      onChange={(e) => setRawRecipeText(e.target.value)}
+                      placeholder={`Plak hier je volledige recepttekst...\n\nVoorbeeld:\nSpruitjes met spek (4 personen, 30 min)\n\nIngrediënten:\n- 500 g spruitjes, schoongemaakt en gehalveerd\n- 150 g spekblokjes\n- (50 g walnoten, grof gehakt)\n\nBereiding:\n1. Verwarm de oven voor op 200 °C. ...`}
+                      className="w-full px-4 py-3 text-sm leading-relaxed bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#14532D]/20 focus:border-[#14532D] font-sans"
+                    />
+
+                    {textLooksLikeJson && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs bg-[#14532D]/5 border border-[#14532D]/20 rounded-xl text-[#14532D]">
+                        <span>Dit ziet eruit als een JSON-structuur.</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRawRecipeJson(rawRecipeText);
+                            setImportMode('json');
+                          }}
+                          className="font-semibold underline cursor-pointer"
+                        >
+                          Openen in JSON inladen →
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Live Detection Summary (Text) */}
+                    {liveParsedPreview && !textLooksLikeJson && (
+                      <div className="p-3.5 bg-white border border-zinc-200 rounded-xl space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-zinc-900">
+                            Herkend:{' '}
+                            <span className="font-normal text-zinc-700">
+                              {liveParsedPreview.title || '(geen titel herkend)'}
+                            </span>
+                          </span>
+                          <span className="text-zinc-600 tabular-nums">
+                            {liveParsedPreview.category}
+                            {liveParsedPreview.servings ? ` · ${liveParsedPreview.servings} pers.` : ''}
+                            {liveParsedPreview.prepMinutes !== null
+                              ? ` · Voorb. ${liveParsedPreview.prepMinutes} min`
+                              : ''}
+                            {liveParsedPreview.cookMinutes !== null
+                              ? ` · Ber. ${liveParsedPreview.cookMinutes} min`
+                              : ''}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 tabular-nums">
+                          <span>
+                            <strong className="font-semibold text-zinc-900">
+                              {liveParsedPreview.ingredients.filter((i) => !i.isHeader).length}
+                            </strong>{' '}
+                            ingrediënten
+                            {liveParsedPreview.ingredients.some((i) => i.isHeader) && (
+                              <span className="text-zinc-500">
+                                {' '}
+                                in {liveParsedPreview.ingredients.filter((i) => i.isHeader).length} delen
+                              </span>
+                            )}
+                            {liveParsedPreview.ingredients.some((i) => !i.isHeader && i.preparation) && (
+                              <span className="text-zinc-500">
+                                {' '}
+                                ({liveParsedPreview.ingredients.filter((i) => !i.isHeader && i.preparation).length} met voorbereiding)
+                              </span>
+                            )}
+                          </span>
+                          <span>
+                            <strong className="font-semibold text-zinc-900">
+                              {liveParsedPreview.steps.length}
+                            </strong>{' '}
+                            bereidingsstappen
+                          </span>
+                          {(liveParsedPreview.ingredients.some((i) => !i.isHeader && i.optional) ||
+                            liveParsedPreview.steps.some((s) => s.optional)) && (
+                            <span>
+                              <strong className="font-semibold text-[#14532D]">
+                                {liveParsedPreview.ingredients.filter((i) => !i.isHeader && i.optional).length +
+                                  liveParsedPreview.steps.filter((s) => s.optional).length}
+                              </strong>{' '}
+                              optioneel
+                            </span>
+                          )}
+                          {liveParsedPreview.story && (
+                            <span className="italic text-zinc-600">Inclusief verhaal/geschiedenis</span>
+                          )}
+                          {liveParsedPreview.notes && <span>Inclusief tip/opmerking</span>}
+                        </div>
+
+                        {liveParsedPreview.warnings.length > 0 && (
+                          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                            {liveParsedPreview.warnings.join(' ')}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <span className="text-[11px] text-zinc-500">
+                        Tip: zet optionele ingrediënten of stappen tussen (haakjes) of schrijf “(optioneel)”, en gebruik een komma voor voorbereiding zoals “3 uien, fijn gesnipperd”.
+                      </span>
                       <button
                         type="button"
-                        onClick={() => {
-                          setRawRecipeText('');
-                          setParserFeedback(null);
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 rounded-lg transition-colors cursor-pointer"
-                        title="Tekst wissen"
+                        onClick={handleApplyParsedText}
+                        disabled={!rawRecipeText.trim()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#14532D] hover:bg-[#166534] rounded-lg transition-colors whitespace-nowrap disabled:opacity-40 cursor-pointer"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        Wissen
+                        <Check className="w-3.5 h-3.5" />
+                        Omzetten naar receptvelden
                       </button>
-                    )}
-                  </div>
-                </div>
-
-                <textarea
-                  ref={parserTextareaRef}
-                  rows={9}
-                  value={rawRecipeText}
-                  onChange={(e) => setRawRecipeText(e.target.value)}
-                  placeholder={`Plak hier je volledige recepttekst...\n\nVoorbeeld:\nSpruitjes met spek (4 personen, 30 min)\n\nIngrediënten:\n- 500 g spruitjes, schoongemaakt en gehalveerd\n- 150 g spekblokjes\n- (50 g walnoten, grof gehakt)\n\nBereiding:\n1. Verwarm de oven voor op 200 °C. ...`}
-                  className="w-full px-4 py-3 text-sm leading-relaxed bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#14532D]/20 focus:border-[#14532D] font-sans"
-                />
-
-                {/* Live Detection Summary */}
-                {liveParsedPreview && (
-                  <div className="p-3.5 bg-white border border-zinc-200 rounded-xl space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-zinc-900">
-                        Herkend:{' '}
-                        <span className="font-normal text-zinc-700">
-                          {liveParsedPreview.title || '(geen titel herkend)'}
-                        </span>
-                      </span>
-                      <span className="text-zinc-600 tabular-nums">
-                        {liveParsedPreview.category}
-                        {liveParsedPreview.servings ? ` · ${liveParsedPreview.servings} pers.` : ''}
-                        {liveParsedPreview.prepMinutes !== null
-                          ? ` · Voorb. ${liveParsedPreview.prepMinutes} min`
-                          : ''}
-                        {liveParsedPreview.cookMinutes !== null
-                          ? ` · Ber. ${liveParsedPreview.cookMinutes} min`
-                          : ''}
-                      </span>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 tabular-nums">
-                      <span>
-                        <strong className="font-semibold text-zinc-900">
-                          {liveParsedPreview.ingredients.filter((i) => !i.isHeader).length}
-                        </strong>{' '}
-                        ingrediënten
-                        {liveParsedPreview.ingredients.some((i) => i.isHeader) && (
-                          <span className="text-zinc-500">
-                            {' '}
-                            in {liveParsedPreview.ingredients.filter((i) => i.isHeader).length} delen
-                          </span>
-                        )}
-                        {liveParsedPreview.ingredients.some((i) => !i.isHeader && i.preparation) && (
-                          <span className="text-zinc-500">
-                            {' '}
-                            ({liveParsedPreview.ingredients.filter((i) => !i.isHeader && i.preparation).length} met voorbereiding)
-                          </span>
-                        )}
-                      </span>
-                      <span>
-                        <strong className="font-semibold text-zinc-900">
-                          {liveParsedPreview.steps.length}
-                        </strong>{' '}
-                        bereidingsstappen
-                      </span>
-                      {(liveParsedPreview.ingredients.some((i) => !i.isHeader && i.optional) ||
-                        liveParsedPreview.steps.some((s) => s.optional)) && (
-                        <span>
-                          <strong className="font-semibold text-[#14532D]">
-                            {liveParsedPreview.ingredients.filter((i) => !i.isHeader && i.optional).length +
-                              liveParsedPreview.steps.filter((s) => s.optional).length}
-                          </strong>{' '}
-                          optioneel
-                        </span>
-                      )}
-                      {liveParsedPreview.story && (
-                        <span className="italic text-zinc-600">Inclusief verhaal/geschiedenis</span>
-                      )}
-                      {liveParsedPreview.notes && <span>Inclusief tip/opmerking</span>}
-                    </div>
-
-                    {liveParsedPreview.warnings.length > 0 && (
-                      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                        {liveParsedPreview.warnings.join(' ')}
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-1">
+                      <h3 className="font-editorial text-lg font-semibold text-zinc-950">
+                        Recept inladen vanuit JSON-structuur
+                      </h3>
+                      <p className="text-xs text-zinc-600 leading-relaxed max-w-2xl">
+                        Plak een JSON-recept of laad een <code className="font-mono text-[11px] bg-zinc-200/70 px-1 py-0.5 rounded">.json</code>-bestand in. Ondersteunt tussentitels (<code className="font-mono text-[11px] bg-zinc-200/70 px-1 py-0.5 rounded">isHeader: true</code>), voorbereiding, optionele ingrediënten en optionele kookstappen.
                       </p>
-                    )}
-                  </div>
-                )}
+                    </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <span className="text-[11px] text-zinc-500">
-                    Tip: zet optionele ingrediënten of stappen tussen (haakjes) of schrijf “(optioneel)”, en gebruik een komma voor voorbereiding zoals “3 uien, fijn gesnipperd”.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleApplyParsedText}
-                    disabled={!rawRecipeText.trim()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#14532D] hover:bg-[#166534] rounded-lg transition-colors whitespace-nowrap disabled:opacity-40 cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    Omzetten naar receptvelden
-                  </button>
-                </div>
+                    <textarea
+                      ref={parserTextareaRef}
+                      rows={11}
+                      value={rawRecipeJson}
+                      onChange={(e) => setRawRecipeJson(e.target.value)}
+                      spellCheck={false}
+                      placeholder={EMPTY_RECIPE_JSON_TEMPLATE}
+                      className="w-full px-4 py-3 text-xs leading-relaxed bg-white border border-zinc-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#14532D]/20 focus:border-[#14532D] font-mono"
+                    />
+
+                    {/* Live JSON Validation & Preview */}
+                    {liveJsonOutcome && (
+                      liveJsonOutcome.ok ? (
+                        <div className="p-3.5 bg-white border border-zinc-200 rounded-xl space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-[#14532D]">
+                              Geldige JSON:{' '}
+                              <span className="font-normal text-zinc-800">
+                                {liveJsonOutcome.data.title || '(titel nog leeg)'}
+                              </span>
+                            </span>
+                            <span className="text-zinc-600 tabular-nums">
+                              {liveJsonOutcome.data.category}
+                              {liveJsonOutcome.data.servings
+                                ? ` · ${liveJsonOutcome.data.servings} pers.`
+                                : ''}
+                              {liveJsonOutcome.data.prepMinutes !== null
+                                ? ` · Voorb. ${liveJsonOutcome.data.prepMinutes} min`
+                                : ''}
+                              {liveJsonOutcome.data.cookMinutes !== null
+                                ? ` · Ber. ${liveJsonOutcome.data.cookMinutes} min`
+                                : ''}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-600 tabular-nums">
+                            <span>
+                              <strong className="font-semibold text-zinc-900">
+                                {liveJsonOutcome.data.ingredients.filter((i) => !i.isHeader).length}
+                              </strong>{' '}
+                              ingrediënten
+                              {liveJsonOutcome.data.ingredients.some((i) => i.isHeader) && (
+                                <span className="text-zinc-500">
+                                  {' '}
+                                  in {liveJsonOutcome.data.ingredients.filter((i) => i.isHeader).length} delen
+                                </span>
+                              )}
+                            </span>
+                            <span>
+                              <strong className="font-semibold text-zinc-900">
+                                {liveJsonOutcome.data.steps.length}
+                              </strong>{' '}
+                              bereidingsstappen
+                            </span>
+                            {(liveJsonOutcome.data.ingredients.some((i) => !i.isHeader && i.optional) ||
+                              liveJsonOutcome.data.steps.some((s) => s.optional)) && (
+                              <span>
+                                <strong className="font-semibold text-[#14532D]">
+                                  {liveJsonOutcome.data.ingredients.filter((i) => !i.isHeader && i.optional).length +
+                                    liveJsonOutcome.data.steps.filter((s) => s.optional).length}
+                                </strong>{' '}
+                                optioneel
+                              </span>
+                            )}
+                            {liveJsonOutcome.data.story && (
+                              <span className="italic text-zinc-600">Inclusief verhaal/geschiedenis</span>
+                            )}
+                            {liveJsonOutcome.data.notes && <span>Inclusief opmerkingen</span>}
+                          </div>
+
+                          {liveJsonOutcome.data.warnings.length > 0 && (
+                            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                              {liveJsonOutcome.data.warnings.join(' ')}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="p-3.5 text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl">
+                          {liveJsonOutcome.error}
+                        </div>
+                      )
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <span className="text-[11px] text-zinc-500">
+                        Categorieën: Hoofdgerecht, Voorgerecht, Soep, Bijgerecht, Dessert, Ontbijt &amp; Brunch, Gebak · Opslag: vers, proviandkast, diepvries, bakkerij.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleApplyParsedJson}
+                        disabled={!rawRecipeJson.trim() || (liveJsonOutcome !== null && !liveJsonOutcome.ok)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#14532D] hover:bg-[#166534] rounded-lg transition-colors whitespace-nowrap disabled:opacity-40 cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        JSON inladen in receptvelden
+                      </button>
+                    </div>
+                  </>
+                )}
               </section>
             )}
 
@@ -589,7 +877,7 @@ export function RecipeEditorModal({
                     onClick={() => setParserOpen(true)}
                     className="text-xs font-medium text-zinc-600 hover:text-zinc-950 underline shrink-0 cursor-pointer"
                   >
-                    Tekst opnieuw aanpassen
+                    Invoer opnieuw aanpassen
                   </button>
                 </div>
                 {parserFeedback.warnings.length > 0 && (
